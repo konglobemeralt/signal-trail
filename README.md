@@ -2,6 +2,12 @@
 
 Signal Trail is an independent Android 10+ connectivity survey app. This test APK is debug-signed. Install it over the supplied 1.0 or 2.x build to retain your surveys. Back up important measurements with **Export** first. Uninstalling clears private surveys and floor plans. The database upgrade keeps existing points, which have blanks for fields that earlier versions did not collect.
 
+**[Read the user manual](docs/user-manual.md)** for step-by-step instructions on outdoor and indoor surveys, reviewing results, and exporting data.
+
+![Signal Trail 2.4 screens showing the Map, Signals, Results, and Tools tabs](docs/app-screens.jpg)
+
+*Signal Trail 2.4 interface renders with simulated survey measurements.*
+
 ## Getting started
 
 1. **Map** opens the selected survey. Choose **+ New** for a separate outdoor or indoor survey. Choose **Surveys** to reopen one. Android may show a location prompt when starting an outdoor survey.
