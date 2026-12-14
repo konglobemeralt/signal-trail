@@ -11,6 +11,7 @@ import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.ViewParent;
 
 import java.util.Collections;
 import java.util.List;
@@ -644,6 +645,16 @@ final class TrailMap extends View {
         if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(true);
     }
 
+    private boolean canScrollPage(){
+        for(ViewParent parent=getParent();parent!=null;parent=parent.getParent()){
+            if(parent instanceof View){
+                View view=(View)parent;
+                if(view.canScrollVertically(1) || view.canScrollVertically(-1))return true;
+            }
+        }
+        return false;
+    }
+
     @Override public boolean onTouchEvent(MotionEvent event){
         int action=event.getActionMasked();
         float x=event.getX(),y=event.getY();
@@ -656,7 +667,8 @@ final class TrailMap extends View {
                 dragged=false;
                 span=0;
                 if(indoor)postDelayed(longPress,ViewConfiguration.getLongPressTimeout());
-                if(manual)capturePan();
+                // Even when its content fits, a ScrollView can intercept the first move.
+                if(manual || !canScrollPage())capturePan();
                 return true;
             case MotionEvent.ACTION_POINTER_DOWN:
             case MotionEvent.ACTION_POINTER_UP:
@@ -676,8 +688,7 @@ final class TrailMap extends View {
             case MotionEvent.ACTION_MOVE:
                 if(!dragged && Math.hypot(x-downX,y-downY)<slop)return true;
                 cancelTouch();
-                // At fit, allow a one-finger vertical swipe to keep scrolling the page.
-                if(!manual && n==1 && Math.abs(y-downY)>Math.abs(x-downX))return true;
+                if(!manual && n==1 && Math.abs(y-downY)>Math.abs(x-downX) && canScrollPage())return true;
                 capturePan();
                 if(n>=2){
                     double current=Math.hypot(x-event.getX(1),y-event.getY(1));

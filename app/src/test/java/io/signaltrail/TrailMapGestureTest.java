@@ -30,7 +30,20 @@ import static org.robolectric.Shadows.shadowOf;
 public class TrailMapGestureTest {
     private final List<Sample> saved=new ArrayList<>(),selected=new ArrayList<>(),placed=new ArrayList<>();
     private ActivityController<Activity> controller;
-    private ScrollView scroll;
+    private TrackingScrollView scroll;
+
+    private static class TrackingScrollView extends ScrollView {
+        boolean interceptedBlocked;
+
+        TrackingScrollView(Activity activity) {
+            super(activity);
+        }
+
+        @Override public void requestDisallowInterceptTouchEvent(boolean disallowIntercept) {
+            if (disallowIntercept) interceptedBlocked = true;
+            super.requestDisallowInterceptTouchEvent(disallowIntercept);
+        }
+    }
     private TrailMap map;
     private long start;
     private final Canvas canvas=new Canvas(Bitmap.createBitmap(500,500,Bitmap.Config.ARGB_8888));
@@ -42,7 +55,7 @@ public class TrailMapGestureTest {
     @Before public void attach(){
         controller=Robolectric.buildActivity(Activity.class).setup();
         Activity a=controller.get();
-        scroll=new ScrollView(a);
+        scroll=new TrackingScrollView(a);
         FrameLayout content=new FrameLayout(a);
         scroll.addView(content);
         map=new TrailMap(a);
@@ -148,12 +161,39 @@ public class TrailMapGestureTest {
         }
     }
 
+    private Sample tapMapCenter() {
+        map.draw(canvas);
+        touch(ACTION_DOWN,250,250);
+        touch(ACTION_UP,250,250);
+        return placed.remove(0);
+    }
+
+    @Test public void fitMapCapturesVerticalPanWhenPageFits() {
+        assertFalse(scroll.canScrollVertically(1));
+        assertFalse(scroll.canScrollVertically(-1));
+        Sample before = tapMapCenter();
+        scroll.interceptedBlocked = false;
+        swipeOverMap();
+        assertTrue(scroll.interceptedBlocked);
+        assertEquals(0, scroll.getScrollY());
+        Sample after = tapMapCenter();
+        assertEquals(before.x, after.x, .001);
+        assertTrue("Upward pan must shift the map center south", after.y > before.y + .05);
+    }
+
     @Test public void pageScrollsAtFitAndMapPansAfterZoom(){
         scroll.measure(MeasureSpec.makeMeasureSpec(500,MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(310,MeasureSpec.EXACTLY));
         scroll.layout(0,0,500,310);
+        assertTrue(scroll.canScrollVertically(1));
+        Sample before = tapMapCenter();
+        scroll.interceptedBlocked = false;
         swipeOverMap();
         assertTrue(scroll.getScrollY()>0);
+        assertFalse(scroll.interceptedBlocked);
+        Sample after = tapMapCenter();
+        assertEquals(before.x, after.x, .001);
+        assertEquals(before.y, after.y, .001);
         scroll.scrollTo(0,0);
         map.zoom(2f);
         swipeOverMap();

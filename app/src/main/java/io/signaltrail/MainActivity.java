@@ -89,6 +89,11 @@ public class MainActivity extends Activity {
         t.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x35009ca6),shape,null));
         t.setTextColor(color);
     }
+    private void minHeight(TextView view,int heightDp){
+        int height=dp(heightDp);
+        view.setMinimumHeight(height);
+        view.setMinHeight(height);
+    }
     TextView btn(LinearLayout l,String name,Runnable r){
         TextView t=new Button(this,null,android.R.attr.borderlessButtonStyle);
         t.setAllCaps(false);t.setText(name);t.setTextSize(compact?12:13);t.setMinWidth(0);t.setMinimumWidth(0);
@@ -134,9 +139,34 @@ public class MainActivity extends Activity {
     boolean shortScreen,expanded,previousRun;
     LinearLayout hero,survey;
     TextView expand;
+
+    private final class MapScrollView extends ScrollView {
+        MapScrollView() {
+            super(MainActivity.this);
+        }
+
+        @Override protected void onMeasure(int widthMeasureSpec,int heightMeasureSpec) {
+            super.onMeasure(widthMeasureSpec,heightMeasureSpec);
+            if(map==null || map.getVisibility()==View.GONE || getChildCount()==0)return;
+
+            int minMapH=dp(getMeasuredHeight()<dp(520)?140:160);
+            if(map.getMeasuredHeight()>=minMapH)return;
+
+            View content=getChildAt(0);
+            int nonMapH=content.getMeasuredHeight()-map.getMeasuredHeight();
+            int width=getChildMeasureSpec(widthMeasureSpec,getPaddingLeft()+getPaddingRight(),
+                    content.getLayoutParams().width);
+            content.measure(width,MeasureSpec.makeMeasureSpec(nonMapH+minMapH,MeasureSpec.EXACTLY));
+        }
+    }
+
     private LinearLayout page(LinearLayout root,int index){
-        ScrollView s=pages[index]=new ScrollView(this);
+        ScrollView s=pages[index]=index==MAP?new MapScrollView():new ScrollView(this);
         s.setFillViewport(true);
+        if(index==MAP){
+            s.setVerticalFadingEdgeEnabled(true);
+            s.setFadingEdgeLength(dp(16));
+        }
         s.setVisibility(View.GONE);
         s.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         s.setAccessibilityPaneTitle(PAGES[index]);
@@ -167,14 +197,17 @@ public class MainActivity extends Activity {
         signalPage=page(root,SIGNALS);
         results=page(root,RESULTS);
         buildTools(page(root,TOOLS));
+        separator(root,RULE);
         dock=stack(true);add(root,dock,-2);
-        dock.setPadding(side,dp(3),side,dp(6));
-        status=text(dock,"Loading…",12,LINK,false);status.setTypeface(mono);status.setGravity(Gravity.CENTER);
-        status.setPadding(0,0,0,dp(5));
+        dock.setPadding(side,dp(1),side,dp(3));
+        status=text(dock,"Loading…",11,LINK,false);status.setTypeface(mono);status.setGravity(Gravity.CENTER);
+        status.setMaxLines(1);status.setEllipsize(TextUtils.TruncateAt.END);
+        status.setPadding(0,0,0,dp(2));
         main=btn(dock,"Start mapping",this::primary);
         main.setTextSize(16);style(main,BLUE,WHITE);
-        main.setMinHeight(dp(shortScreen?48:52));main.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-        main.setPadding(dp(17),dp(7),dp(17),dp(7));
+        main.setMaxLines(1);main.setEllipsize(TextUtils.TruncateAt.END);
+        minHeight(main,48);main.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        main.setPadding(dp(17),dp(3),dp(17),dp(3));
         arrowIcon=new Brand.Mark("arrow",dp(22),WHITE);
         pauseIcon=new Brand.Mark("pause",dp(22),WHITE);
         separator(root,RULE);
@@ -182,9 +215,9 @@ public class MainActivity extends Activity {
         for(int i=0;i<4;i++){
             int index=i;
             TextView t=nav[i]=btn(bottom,PAGES[i],()->navigate(index));
-            t.setPadding(dp(2),dp(8),dp(2),dp(6));t.setTextSize(12);
+            t.setPadding(dp(2),dp(3),dp(2),dp(3));t.setTextSize(12);
             t.setCompoundDrawablePadding(dp(3));
-            t.setMinHeight(dp(shortScreen?54:60));
+            minHeight(t,48);
         }
         setContentView(root);
         navigate(page);
@@ -230,7 +263,7 @@ public class MainActivity extends Activity {
     void buildHeader(LinearLayout content){
         hero=stack(true);add(content,hero,-2);
         hero.setBackground(new Brand.Track());
-        hero.setPadding(side,dp(shortScreen?2:6),side,dp(shortScreen?4:9));
+        hero.setPadding(side,dp(1),side,dp(3));
         LinearLayout header=row(hero);
         TextView logo=text(header,"Signal Trail",compact?19:22,WHITE,true);
         Drawable logoMark=getDrawable(getApplicationInfo().icon);
@@ -239,86 +272,93 @@ public class MainActivity extends Activity {
             logo.setCompoundDrawables(logoMark,null,null,null);logo.setCompoundDrawablePadding(dp(4));
         }
         TextView library=btn(header,"Surveys",()->library(false));
-        width(library,compact?94:104);outline(library,0x990e4e65,0x99ffffff,WHITE);
+        width(library,compact?94:104);minHeight(library,38);outline(library,0x990e4e65,0x99ffffff,WHITE);
         library.setPadding(dp(9),0,dp(7),0);icon(library,"folder",17,WHITE);
-        gap(hero,shortScreen?3:7);separator(hero,0x4da7e1e3);
+        gap(hero,2);separator(hero,0x4da7e1e3);
         LinearLayout readout=row(hero);
+        readout.setMinimumHeight(dp(34));
+        readout.setPadding(0,dp(1),0,dp(1));
+        readout.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x335edecf),null,bg(WHITE,4)));
+        readout.setFocusable(true);
+        readout.setOnClickListener(v->liveDetails());
+        readout.setContentDescription("Live signal details");
         network=text(readout,"Reading networks…",12,WHITE,false);
         network.setTypeface(mono);
-        TextView more=btn(readout,"Details",this::liveDetails);
-        width(more,compact?78:90);more.setPadding(dp(3),0,0,0);
-        style(more,Color.TRANSPARENT,WHITE);
+        network.setMaxLines(1);network.setEllipsize(TextUtils.TruncateAt.END);
+        TextView more=text(readout,"Details",compact?12:13,WHITE,true);
+        more.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
+        more.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        more.setCompoundDrawablePadding(dp(5));
+        more.setPadding(dp(6),0,0,0);
         more.setCompoundDrawables(null,null,new Brand.Mark("arrow",dp(15),WHITE),null);
-        more.setContentDescription("Live signal details");
-        if(shortScreen){readout.setVisibility(View.GONE);gap(hero,5);}
+        if(shortScreen){readout.setVisibility(View.GONE);gap(hero,3);}
         LinearLayout cols=row(hero);
         for(int i=0;i<3;i++){
             if(i>0){
                 View line=new View(this);line.setBackgroundColor(0x5baddee3);
-                cols.addView(line,dp(1),dp(38));
+                cols.addView(line,dp(1),dp(32));
             }
             int index=i;
             LinearLayout col=stack(true);add(cols,col,-2);
-            col.setFocusable(true);col.setOnClickListener(v->showRadio(index));col.setMinimumHeight(dp(48));
+            col.setFocusable(true);col.setOnClickListener(v->showRadio(index));col.setMinimumHeight(dp(38));
             col.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x335edecf),null,bg(WHITE,4)));
             if(i>0)col.setPadding(dp(compact?6:10),0,0,0);
             text(col,Metric.ALL[i].title(),compact?11:12,0xffddf4f6,true);
-            gap(col,2);
-            live[i]=text(col,"—",compact?20:23,WHITE,false);
+            gap(col,1);
+            live[i]=text(col,"—",compact?17:19,WHITE,false);
             live[i].setTypeface(mono);
-            live[i].setAutoSizeTextTypeUniformWithConfiguration(13,compact?20:23,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+            live[i].setAutoSizeTextTypeUniformWithConfiguration(13,compact?17:19,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             live[i].setMaxLines(1);
         }
     }
 
     void buildMap(LinearLayout p){
         survey=row(p);
-        survey.setPadding(side,dp(shortScreen?5:10),side,dp(shortScreen?2:5));
+        survey.setPadding(side,dp(3),side,dp(1));
         LinearLayout names=stack(true);add(survey,names,-2);
         title=text(names,"Opening survey…",compact?17:19,INK,true);
-        title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);
-        gap(names,3);
+        title.setMaxLines(1);title.setEllipsize(TextUtils.TruncateAt.END);
+        gap(names,1);
         sub=text(names,"",12,SUB,false);sub.setTypeface(mono);
         gap(survey,6);
         TextView create=btn(survey,"+ New",this::newSurvey);
-        width(create,compact?72:80);outline(create,WHITE,RULE,LINK);
+        width(create,compact?72:80);minHeight(create,38);outline(create,WHITE,RULE,LINK);
         create.setContentDescription("New indoor or outdoor survey");
         LinearLayout layers=row(p);
         layers.setPadding(side,0,side,0);
         for(int i=0;i<5;i++){
             final int idx=i;
             tabs[i]=btn(layers,Sample.LAYERS[i],()->{layer=idx;if(idx<3)radioGroup=idx;drawMap();});
-            tabs[i].setTextSize(compact?12:13);tabs[i].setPadding(0,dp(3),0,dp(3));
+            minHeight(tabs[i],36);
+            tabs[i].setTextSize(compact?12:13);tabs[i].setPadding(0,0,0,0);
             ((LinearLayout.LayoutParams)tabs[i].getLayoutParams()).weight=i==1||i==2?.82f:i==0?.97f:1.28f;
         }
-        LinearLayout parameter=row(p);parameter.setPadding(side,0,side,dp(shortScreen?4:6));
+        LinearLayout parameter=row(p);parameter.setPadding(side,0,side,dp(2));
         metric=btn(parameter,"",this::chooseMetric);
+        minHeight(metric,38);
         metric.setTextSize(compact?12:13);metric.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
         metric.setCompoundDrawablePadding(dp(9));
-        metric.setPadding(dp(9),dp(4),dp(9),dp(4));
-        gap(parameter,5);
-        expand=btn(parameter,"",()->expandMap(!expanded));
-        width(expand,48);expand.setPadding(dp(14),0,0,0);
+        metric.setPadding(dp(9),0,dp(9),0);
         map=new TrailMap(this);
         map.setListener(new TrailMap.Listener(){
             public void select(Sample s){details(s);}
             public void place(double x,double y){pin(x,y);}
         });
         map.setBackground(bg(PLOT,4));map.setClipToOutline(true);
-        LinearLayout.LayoutParams plot=new LinearLayout.LayoutParams(-1,dp(shortScreen?150:180),1);
+        LinearLayout.LayoutParams plot=new LinearLayout.LayoutParams(-1,0,1f);
         plot.setMargins(side,0,side,0);p.addView(map,plot);
         LinearLayout key=row(p);key.setBackgroundColor(PLOT);
         ((LinearLayout.LayoutParams)key.getLayoutParams()).setMargins(side,0,side,0);
-        key.setPadding(dp(4),0,dp(4),dp(1));
+        key.setPadding(dp(4),0,dp(4),0);
         for(int i=0;i<4;i++){
             LinearLayout segment=stack(false);add(key,segment,-2);
             segment.setGravity(Gravity.CENTER);
             legend[i]=text(segment,"",compact?11:12,WHITE,false);
             legend[i].setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
             icon(legend[i],"dot",10,BANDS[i]);
-            legend[i].setGravity(Gravity.CENTER);legend[i].setMinHeight(dp(shortScreen?27:32));
+            legend[i].setGravity(Gravity.CENTER);minHeight(legend[i],24);
         }
-        LinearLayout tools=row(p);tools.setPadding(side,dp(4),side,dp(2));
+        LinearLayout tools=row(p);tools.setPadding(side,dp(2),side,dp(1));
         TextView minus=btn(tools,"",()->map.zoom(0.5f));
         TextView plus=btn(tools,"",()->map.zoom(2f));
         TextView fit=btn(tools,"",()->map.fit());
@@ -334,11 +374,14 @@ public class MainActivity extends Activity {
         heatButton=btn(tools,"Heat",()->{heat=!heat;drawMap();});
         gap(tools,5);baseButton=btn(tools,"Streets",this::background);
         ((LinearLayout.LayoutParams)baseButton.getLayoutParams()).weight=1.22f;
+        gap(tools,4);
+        expand=btn(tools,"",()->expandMap(!expanded));
+        width(expand,48);expand.setPadding(dp(14),0,0,0);
         locateButton=btn(p,"Locate me",this::locate);
         ((LinearLayout.LayoutParams)locateButton.getLayoutParams()).setMargins(side,0,side,0);
         locateButton.setVisibility(View.GONE);
         hint=text(p,"",12,SUB,false);
-        hint.setGravity(Gravity.CENTER);hint.setPadding(side,dp(3),side,dp(3));
+        hint.setGravity(Gravity.CENTER);hint.setPadding(side,dp(1),side,dp(1));
     }
 
     void link(LinearLayout parent,String name,String glyph,Runnable action){
@@ -684,12 +727,14 @@ public class MainActivity extends Activity {
             keys=new String[]{"Unknown","Low","Mid","High"};
         for(int i=0;i<4;i++)legend[i].setText(keys[i]);
         int known=m==null?0:count(m);
-        metric.setEnabled(m!=null);
-        style(metric,m==null?WHITE:ICE,m==null?SUB:BLUE);
-        metric.setCompoundDrawables(new Brand.Mark("layers",dp(18),LINK),null,m==null?null:new Brand.Mark("down",dp(16),LINK),null);
-        metric.setText(m==null?Sample.METRICS[layer]:m.title()+(m.unit.isEmpty()?"":" ("+m.unit+")")+
-                (points.isEmpty()?"":known==0?"    ·    No data":"    ·    "+known+"/"+points.size()));
-        metric.setContentDescription(m==null?metric.getText():"Change map parameter, "+metric.getText());
+        ((View)metric.getParent()).setVisibility(m==null?View.GONE:View.VISIBLE);
+        if(m!=null){
+            style(metric,ICE,BLUE);
+            metric.setCompoundDrawables(new Brand.Mark("layers",dp(18),LINK),null,new Brand.Mark("down",dp(16),LINK),null);
+            metric.setText(m.title()+(m.unit.isEmpty()?"":" ("+m.unit+")")+
+                    (points.isEmpty()?"":known==0?"    ·    No data":"    ·    "+known+"/"+points.size()));
+            metric.setContentDescription("Change map parameter, "+metric.getText());
+        }
         toggle(heatButton,heat);toggle(baseButton,streets);
         baseButton.setText(trip.indoor?"Plan":"Streets");
         heatButton.setContentDescription("Heat map, "+(heat?"on":"off"));
