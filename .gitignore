@@ -1,0 +1,27 @@
+# Local Android and Gradle state
+.gradle/
+.idea/
+*.iml
+local.properties
+build/
+.cxx/
+.externalNativeBuild/
+__pycache__/
+*.class
+
+# Installation artifacts, signing credentials and local environment
+*.apk
+*.aab
+*.jks
+*.keystore
+*.p12
+keystore.properties
+key.properties
+.env
+.env.*
+!.env.example
+
+# Local survey data and original delivery artifacts
+/exports/
+/SignalTrail-2.4-source-and-review.zip
+/SignalTrail-2.4-review.pdf

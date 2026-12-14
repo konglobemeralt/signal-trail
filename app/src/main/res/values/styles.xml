@@ -1,0 +1,26 @@
+<resources>
+    <style name="TrailTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#006D76</item>
+        <item name="android:colorPrimary">#0E4E65</item>
+        <item name="android:colorPrimaryDark">#0E4E65</item>
+        <item name="android:windowBackground">#FFFFFF</item>
+        <item name="android:statusBarColor">#0E4E65</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:fontFamily">@font/lato</item>
+        <item name="android:alertDialogTheme">@style/TrailDialog</item>
+    </style>
+    <style name="TrailDialog" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:fontFamily">@font/lato</item>
+        <item name="android:colorAccent">#006D76</item>
+        <item name="android:textColorPrimary">#0D3443</item>
+        <item name="android:buttonBarButtonStyle">@style/DialogButton</item>
+    </style>
+    <style name="DialogButton" parent="@android:style/Widget.Material.Light.Button.Borderless.Colored">
+        <item name="android:textColor">#006D76</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+</resources>
