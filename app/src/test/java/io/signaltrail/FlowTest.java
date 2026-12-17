@@ -46,7 +46,8 @@ public class FlowTest {
   }
   static void idle(MainActivity a)throws Exception{
     for(int i=0;i<3;i++){
-      a.worker.submit(()->{}).get(4,TimeUnit.SECONDS);
+      // Cold Robolectric startup can exceed four seconds on memory-limited hosts.
+      a.worker.submit(()->{}).get(30,TimeUnit.SECONDS);
       Shadows.shadowOf(Looper.getMainLooper()).idleFor(60,TimeUnit.MILLISECONDS);
     }
   }
