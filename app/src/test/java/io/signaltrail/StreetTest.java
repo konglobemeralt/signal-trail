@@ -24,7 +24,7 @@ import static org.robolectric.Shadows.shadowOf;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk={29,35})
 public class StreetTest {
-    @Test public void copyCoordinatesKeepsDetailsOpenAndOmitsMetadata() {
+    @Test public void copyCoordinatesKeepsDetailsOpenAndOmitsMetadata() throws Exception {
         try(ActivityController<MainActivity> controller=Robolectric.buildActivity(MainActivity.class).setup()){
             MainActivity a=controller.get();
             FlowTest.idle(a);

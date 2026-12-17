@@ -87,6 +87,18 @@ final class SignalPanel {
             a.text(content,"Opening a map sends this point to Google. Street imagery may be nearby."+
                 (Recorder.active!=0&&!Recorder.pocket?" Leaving pauses recording.":""),13,SUB,false);
             a.gap(content,8);
+            a.btn(content,"Copy coordinates",()->{
+                android.content.ClipboardManager clipboard=a.getSystemService(android.content.ClipboardManager.class);
+                String point=String.format(Locale.US,"%.6f, %.6f",initial.lat,initial.lon);
+                android.content.ClipData clip=android.content.ClipData.newPlainText("Coordinates",point);
+                android.os.PersistableBundle extras=new android.os.PersistableBundle();
+                extras.putBoolean("android.content.extra.IS_SENSITIVE",true);
+                clip.getDescription().setExtras(extras);
+                clipboard.setPrimaryClip(clip);
+                if(android.os.Build.VERSION.SDK_INT<33)
+                    android.widget.Toast.makeText(a,"Coordinates copied",android.widget.Toast.LENGTH_SHORT).show();
+            });
+            a.gap(content,8);
             LinearLayout links=a.row(content);
             a.btn(links,"Maps",()->{dialog.dismiss();a.openPoint(initial,false);});
             a.gap(links,6);
