@@ -54,6 +54,52 @@ public class DrivingTest {
         try{provider.openFile(view.getData(),"rw");fail();}catch(FileNotFoundException expected){}
     }
 
+    @Test public void cleanupAndCancelledLaunch()throws Exception{
+        try(org.robolectric.android.controller.ActivityController<MainActivity> c=
+                Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=c.get();FlowTest.idle(a);
+            java.util.List<Sample> samples=java.util.Collections.singletonList(new Sample());
+            Intent first=CsvProvider.create(a,samples);
+            File dir=new File(a.getCacheDir(),"handoff");
+            File one=new File(dir,first.getData().getLastPathSegment());
+            assertTrue(one.exists());
+            android.app.AlarmManager manager=a.getSystemService(android.app.AlarmManager.class);
+            assertFalse(Shadows.shadowOf(manager).getScheduledAlarms().isEmpty());
+            Intent second=CsvProvider.create(a,samples);
+            File two=new File(dir,second.getData().getLastPathSegment());
+            new CsvProvider.Cleanup().onReceive(a,first);
+            assertFalse(one.exists());assertTrue(two.exists());
+            Driving d=new Driving(a);
+            d.dismiss();
+            d.launch(second);
+            assertFalse(two.exists());
+        }
+    }
+
+    @Test public void surveyWarnings()throws Exception{
+        try(org.robolectric.android.controller.ActivityController<MainActivity> c=
+                Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=c.get();FlowTest.idle(a);
+            Driving d=new Driving(a);
+            try{
+                Recorder.lastTrip=Recorder.active=a.trip.id;
+                Recorder.status="Waiting for GPS within 30 m";
+                d.update();
+                assertTrue(d.state.getText().toString().startsWith(Recorder.status));
+                Recorder.active=0;
+                for(String warning:new String[]{"GPS off • Recording paused",
+                        "Recording paused • Could not save a reading","Recording interrupted"}){
+                    Recorder.status=warning;d.update();
+                    assertTrue(d.state.getText().toString().startsWith(warning));
+                }
+                Recorder.lastTrip=a.trip.id+1;d.update();
+                assertFalse(d.state.getText().toString().contains(Recorder.status));
+            }finally{
+                Recorder.active=Recorder.lastTrip=0;Recorder.status="";d.dismiss();
+            }
+        }
+    }
+
     @Test public void screen()throws Exception{
         try(org.robolectric.android.controller.ActivityController<MainActivity> c=
                 Robolectric.buildActivity(MainActivity.class).setup()){

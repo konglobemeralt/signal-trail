@@ -130,11 +130,20 @@ final class Driving extends Dialog {
         history.removeIf(item->now-item.time>=60000||item.time>now);
         if(s!=null&&now-s.time<60000&&now>=s.time&&(history.isEmpty()||history.get(history.size()-1)!=s))history.add(s);
         graph.invalidate();
-        boolean run=Recorder.active!=0;
+        boolean own=a.trip!=null && a.trip.id==Recorder.lastTrip;
+        boolean run=own && Recorder.active==a.trip.id;
+        String reason=own?Recorder.status:"";
+        boolean warning=!reason.isEmpty()&&!reason.equals("Paused")&&!reason.equals("Recording")
+                &&!reason.equals("Waiting for GPS");
         boolean old=stale(s,now);
         long age=SystemClock.elapsedRealtime()-Recorder.lastFix;
         String gps=Recorder.lastFix==0?"Waiting for GPS":age>10000?"Stale GPS":"GPS ±"+Math.round(Recorder.accuracy)+" m";
         String status=run?"Recording · "+gps+" · "+a.points.size()+" pts":a.points.isEmpty()?"Ready · Outdoor":"Paused · Outdoor";
+        if(warning){
+            status=reason+"\n"+(run?(age>10000&&Recorder.lastFix!=0?"Stale GPS · ":"")+a.points.size()+" pts":"Stopped · "+a.points.size()+" pts");
+        }
+        state.setTextColor(warning?colors[1]:ink);
+        state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         if(old)status+=s==null?"\nWaiting for signal":"\nStale reading";
         else if(s.lte==0&&s.nr==0)status+="\n"+s.cellState;
         else if(s.cellAge<0)status+="\nReading age unknown";
@@ -226,14 +235,22 @@ final class Driving extends Dialog {
         a.work(()->{
             Intent intent;
             try{intent=CsvProvider.create(a,snapshot);}
-            catch(java.io.IOException e){a.ui(this::fallback);return;}
-            a.ui(()->{
-                share.setEnabled(true);
-                if(!isShowing()||!a.visible)return;
-                try{a.startActivity(intent);}
-                catch(ActivityNotFoundException|SecurityException ex){fallback();}
-            });
+            catch(java.io.IOException|RuntimeException e){a.ui(this::fallback);return;}
+            a.handler.post(()->launch(intent));
         });
+    }
+
+    void launch(Intent intent){
+        share.setEnabled(true);
+        if(!isShowing()||!a.visible||a.isFinishing()||a.isDestroyed()){
+            CsvProvider.discard(a,intent.getData());
+            return;
+        }
+        try{a.startActivity(intent);}
+        catch(ActivityNotFoundException|SecurityException ex){
+            CsvProvider.discard(a,intent.getData());
+            fallback();
+        }
     }
 
     private void fallback(){

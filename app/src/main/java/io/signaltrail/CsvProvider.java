@@ -1,6 +1,9 @@
 package io.signaltrail;
 
 import android.content.*;
+import android.app.AlarmManager;
+import android.app.PendingIntent;
+import android.os.SystemClock;
 import android.database.*;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
@@ -17,28 +20,64 @@ public final class CsvProvider extends ContentProvider {
     static Intent create(Context c,List<Sample> points)throws IOException {
         File dir=folder(c);
         if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException();
-        File[] old=dir.listFiles();
-        if(old!=null)for(File f:old)if(expired(f))f.delete();
+        sweep(c);
         File file=new File(dir,java.util.UUID.randomUUID()+".csv");
         try(Writer out=new BufferedWriter(new OutputStreamWriter(new FileOutputStream(file),"UTF-8"))){
             Survey.export(points,false,0,true,out);
-        }catch(IOException e){file.delete();throw e;}
+        }catch(IOException|RuntimeException e){file.delete();throw e;}
         Uri uri=Uri.parse("content://io.signaltrail.csv/"+file.getName());
+        try{
+            PendingIntent alarm=cleanupIntent(c,uri,0);
+            c.getSystemService(AlarmManager.class).set(AlarmManager.ELAPSED_REALTIME,
+                    SystemClock.elapsedRealtime()+TTL,alarm);
+        }catch(RuntimeException e){file.delete();throw e;}
         return new Intent(Intent.ACTION_VIEW).setPackage(MAP).setDataAndType(uri,"text/csv")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+    }
+
+    private static PendingIntent cleanupIntent(Context c,Uri uri,int flags){
+        Intent intent=new Intent(c,Cleanup.class).setData(uri);
+        return PendingIntent.getBroadcast(c,0,intent,flags|PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    public static final class Cleanup extends BroadcastReceiver {
+        @Override public void onReceive(Context c,Intent intent){
+            discard(c,intent.getData());
+        }
+    }
+
+    static void discard(Context c,Uri uri){
+        File file=snapshot(c,uri);
+        if(file==null)return;
+        file.delete();
+        PendingIntent alarm=cleanupIntent(c,uri,PendingIntent.FLAG_NO_CREATE);
+        if(alarm!=null){
+            c.getSystemService(AlarmManager.class).cancel(alarm);
+            alarm.cancel();
+        }
+    }
+
+    private static void sweep(Context c){
+        File[] old=folder(c).listFiles();
+        if(old!=null)for(File f:old)if(expired(f))f.delete();
     }
 
     private static boolean expired(File f){
         long age=System.currentTimeMillis()-f.lastModified();
         return age<0||age>=TTL;
     }
-    private File resolve(Uri uri){
+    private static File snapshot(Context c,Uri uri){
+        if(uri==null||!"io.signaltrail.csv".equals(uri.getAuthority()))return null;
         String path=uri.getPath();
         if(path==null||!path.matches("/[0-9a-f-]{36}\\.csv"))return null;
-        File f=new File(folder(getContext()),path.substring(1));
+        return new File(folder(c),path.substring(1));
+    }
+    private File resolve(Uri uri){
+        File f=snapshot(getContext(),uri);
+        if(f==null)return null;
         return f.isFile()&&!expired(f)?f:null;
     }
-    public boolean onCreate(){return true;}
+    public boolean onCreate(){sweep(getContext());return true;}
     public String getType(Uri uri){return "text/csv";}
     public ParcelFileDescriptor openFile(Uri uri,String mode)throws FileNotFoundException{
         File file=resolve(uri);
