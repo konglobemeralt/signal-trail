@@ -12,6 +12,7 @@
     <uses-feature android:name="android.hardware.wifi" android:required="false"/>
     <uses-feature android:name="android.hardware.telephony" android:required="false"/>
     <application android:usesCleartextTraffic="false" android:allowBackup="false" android:label="Signal Trail" android:icon="@drawable/icon" android:theme="@style/TrailTheme">
+        <provider android:name=".CsvProvider" android:authorities="io.signaltrail.csv" android:exported="false" android:grantUriPermissions="true"/>
         <service android:name=".Recorder" android:exported="false" android:foregroundServiceType="location"/>
         <activity android:name=".MainActivity" android:launchMode="singleTop" android:exported="true">
             <intent-filter>

@@ -36,7 +36,7 @@ The log has 24 radio fields plus timestamps, position, connection status, mobile
 - RSSI and RSRP are power readings in dBm. RSRQ, RSSNR and SINR are in dB. The map header always shows Wi-Fi RSSI, LTE RSRP and NR SS-RSRP. Android has no separate 5G RSSI field. The NR CSI CQI table index identifies a table, not a CQI measurement.
 - Wi-Fi rates are link speeds in Mbps. Measured internet throughput can be lower. The standard is exported as an Android code, including 1 for legacy, 4 for 802.11n, 5 for 802.11ac, 6 for 802.11ax, 7 for 802.11ad and 8 for 802.11be. Frequency is in MHz. The app derives a channel only for frequencies it recognizes.
 - Wi-Fi standard and maximum rates require Android 11+, CQI table indices require Android 12+, and NR timing advance requires Android 14+. Mobile data uses the active data SIM on Android 11+ and the default data SIM on Android 10. The app uses one report per technology. On Android 11+ it excludes known mobile reports older than ten seconds. Android 10 does not expose report age. Wi-Fi can be cached.
-- Map bands are approximate guides. Strong Wi-Fi starts at −60 dBm and fair at −75. For LTE RSRP and NR SS-RSRP the thresholds are −90 and −110 dBm. Results shows the selected layer’s thresholds. Unknown readings remain separate from weak readings.
+- Map bands are approximate guides. Strong Wi-Fi starts at −60 dBm and fair at −75. For LTE RSRP and NR SS-RSRP the default thresholds are −95 and −105 dBm. Results shows the selected layer’s thresholds. Unknown readings remain separate from weak readings.
 - Internet uses Android validation of the default network, which can include a VPN. Per-transport status appears when available. Reports count observations rather than area or duration. Drop counts are transitions directly from validated to offline within ten seconds. GPS distances include drift and skip gaps longer than ten seconds.
 
 ## Export and storage
@@ -74,3 +74,11 @@ The supplied APK was built with ECJ, AAPT2, D8, zipalign and apksigner. Robolect
 Run `python3 tests/check_exports.py` with a JDK and Python 3 to compare the 24 radio fields in real CSV and GeoJSON output from deterministic fixtures.
 
 Before field use verify real SIM and Wi-Fi readings, connection handovers, GPS quality, screen-off operation and the optional external endpoints on your phone. Demo screenshots use synthetic data.
+
+### Outdoor driving mode
+
+Open an outdoor survey, then **Tools → Driving mode** while parked. Start or resume recording with the large button. The live preview samples approximately every three seconds, including while paused. The two strips show the last minute since opening this view, with newer samples on the right. Height and colour indicate Unknown, Weak, Fair and Good in increasing order. Gaps indicate absent previews. GPS and dated mobile readings older than ten seconds trigger warnings. Select Daylight or Dark mode to override the initial system preference for this screen.
+
+While paused, **Change signal limits** applies to LTE RSRP and NR SS-RSRP across the app. Defaults are Good ≥ −95 dBm, Fair ≥ −105 dBm and Weak below −105 dBm. Missing and expired readings remain Unknown. These local preferences do not change exported measurements. Coverage counts Fair or Good among known samples, independently per radio. Weakest locations refer to observed points. GPS distance sums adjacent fixes at most ten seconds apart with accuracy within 30 m.
+
+**Open in connectivityMap** asks before exporting the full survey including locations and times. It grants read access to a private CSV snapshot via ACTION_VIEW only to se.astazero.connectivitymap.local. New opens expire after one hour. Expired cache files are removed at the next handoff. The receiving app can retain a copy. If the receiver is unavailable, choose Save CSV for manual import. Use the existing Export flow to trim sensitive endpoints first.

@@ -5,8 +5,8 @@ import java.util.Arrays;
 /** Stable keys are used in both the SQL schema and exports. Thresholds only color the map. */
 enum Metric {
     WIFI_RSSI(0,"wifi_rssi_dbm","RSSI","dBm","Received signal strength",-75,-60),
-    LTE_RSRP(1,"lte_rsrp_dbm","RSRP","dBm","Reference signal power",-110,-90),
-    NR_SS_RSRP(2,"nr_ss_rsrp_dbm","SS-RSRP","dBm","Synchronization signal power",-110,-90),
+    LTE_RSRP(1,"lte_rsrp_dbm","RSRP","dBm","Reference signal power",-105,-95),
+    NR_SS_RSRP(2,"nr_ss_rsrp_dbm","SS-RSRP","dBm","Synchronization signal power",-105,-95),
 
     WIFI_FREQUENCY(0,"wifi_frequency_mhz","Frequency","MHz","Primary channel center"),
     WIFI_CHANNEL(0,"wifi_channel","Channel","","Primary channel number"),
@@ -34,7 +34,13 @@ enum Metric {
 
     static final Metric[] ALL=values();
     static final Metric[] EXTRA=Arrays.copyOfRange(ALL,3,ALL.length);
-    final int group, fair, strong;
+    final int group;
+    int fair, strong;
+    static void limits(int good,int minimum){
+        if(minimum < -156 || good > -31 || minimum >= good)throw new IllegalArgumentException();
+        LTE_RSRP.strong=NR_SS_RSRP.strong=good;
+        LTE_RSRP.fair=NR_SS_RSRP.fair=minimum;
+    }
     final String key,label,unit,meaning;
     Metric(int group,String key,String label,String unit,String meaning){
         this(group,key,label,unit,meaning,0,0);

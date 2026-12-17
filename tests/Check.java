@@ -10,9 +10,9 @@ public class Check {
         assert s.band(0)==0 && s.band(1)==0 && s.band(2)==0 && s.band(3)==0 && s.band(4)==0;
         s.wifi=-76;s.lte=-111;s.nr=-75;
         assert s.band(0)==1 && s.band(1)==1 && s.band(2)==3;
-        s.wifi=-75;s.lte=-110;s.nr=-90;
+        s.wifi=-75;s.lte=-105;s.nr=-95;
         assert s.band(0)==2 && s.band(1)==2 && s.band(2)==3;
-        s.wifi=-60;s.lte=-90;s.nr=-110;s.cellAge=10000;
+        s.wifi=-60;s.lte=-95;s.nr=-105;s.cellAge=10000;
         assert s.band(0)==3 && s.band(1)==3 && s.band(2)==2;
         s.cellAge=10001;
         assert s.band(1)==0 && s.band(2)==0;

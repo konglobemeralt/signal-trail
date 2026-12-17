@@ -408,11 +408,13 @@ public class MainActivity extends Activity {
         line.setOnClickListener(v->toggle.performClick());
         return toggle;
     }
+    Driving driving;
     void buildTools(LinearLayout page){
         LinearLayout head=heading(page,"Tools");
         toolName=text(head,"",14,WHITE,false);
         LinearLayout p=stack(true);add(page,p,-2);p.setPadding(side,0,side,dp(18));
         section(p,"Recording");
+        btn(p,"Driving mode",()->{if(ready()&&!trip.indoor) new Driving(this);else note("Open an outdoor survey first");});
         toolStatus=text(p,"",13,SUB,false);gap(p,6);
         pocketRow=stack(true);add(p,pocketRow,-2);
         pocketButton=setting(pocketRow,"Pocket mode","Keep recording with the screen locked or another app open.",this::togglePocket);
@@ -432,6 +434,7 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         density=getResources().getDisplayMetrics().density;
         prefs=getSharedPreferences("controls",MODE_PRIVATE);
+        Metric.limits(prefs.getInt("good",-95),prefs.getInt("fair",-105));
         store=new Store(this);
         locator=new StreetPreview(this);
         if(b!=null){
@@ -470,6 +473,7 @@ public class MainActivity extends Activity {
         super.onStop();
     }
     @Override protected void onDestroy(){
+        if(driving!=null)driving.dismiss();
         map.release();worker.execute(store::close);worker.shutdown();super.onDestroy();
     }
     void ui(Runnable r){
@@ -671,6 +675,7 @@ public class MainActivity extends Activity {
         }
     }
     void refresh(){
+        if(driving!=null)driving.update();
         boolean run=Recorder.active!=0;
         dock.setVisibility(page==MAP||run?View.VISIBLE:View.GONE);
         main.setEnabled(ready()&&!placing);
@@ -725,6 +730,7 @@ public class MainActivity extends Activity {
         Metric m=measure();
         if(m!=null&&(m.unit.equals("Mbps")||m==Metric.LTE_CQI))
             keys=new String[]{"Unknown","Low","Mid","High"};
+        if(m==Metric.LTE_RSRP||m==Metric.NR_SS_RSRP)keys[3]="Good";
         for(int i=0;i<4;i++)legend[i].setText(keys[i]);
         int known=m==null?0:count(m);
         ((View)metric.getParent()).setVisibility(m==null?View.GONE:View.VISIBLE);
@@ -1084,7 +1090,7 @@ public class MainActivity extends Activity {
     void help(){
         message("About Signal Trail 2.4",
             "Signal Trail is an independent app inspired by RISE AstaZero’s visual style.\n\nSignals updates about every 3 seconds. Tap a value on the map header to open that radio. Tap a row with a map icon to switch the map. Results shows readings, survey comparison and export. Tools contains recording settings, the speed check and survey management. Each point logs all available values. Choose the parameter under a radio tab to change the map. Missing values appear as dashes and export as blank CSV cells or GeoJSON nulls. Android’s internet validation is independent of signal strength. Missing data can mean the network is unavailable to this app.\n\n"+
-            "Wi-Fi measures the connected network. Strong starts at −60 dBm and fair at −75. For LTE RSRP and 5G SS-RSRP the limits are −90 and −110 dBm. Map thresholds are approximate. Both mobile readings may coexist. Android 10 does not expose mobile reading age. Newer reports over 10 seconds old are discarded.\n\n"+
+            "Wi-Fi measures the connected network. Strong starts at −60 dBm and fair at −75. For LTE RSRP and 5G SS-RSRP the defaults are −95 and −105 dBm. Adjust them in Tools → Driving mode. Map thresholds are approximate. Both mobile readings may coexist. Android 10 does not expose mobile reading age. Newer reports over 10 seconds old are discarded.\n\n"+
             "Outdoors, allow precise location. GPS fixes must be within 30 m and at most 10 seconds old. Leaving the app pauses unless you enabled screen-off recording. Indoors, import an image before your first pin or tap the blank grid. Hold a pin, then release to repeat at its position. Drag to cancel. Tap a heat cell repeatedly to see each measurement.\n\n"+
             "Each survey stays on your device. Deleting it leaves independent exports intact. Street tiles, HTTPS timing and speed checks are optional. Street images can remain in app cache. Locate me previews a position without saving it. Maps and Street View send a selected point to Google only when you open the link. Response time includes network setup. A failed check is not proof of an outage.");
     }
