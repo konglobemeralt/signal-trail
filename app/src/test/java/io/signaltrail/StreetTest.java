@@ -24,6 +24,21 @@ import static org.robolectric.Shadows.shadowOf;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk={29,35})
 public class StreetTest {
+    @Test public void copyCoordinatesKeepsDetailsOpenAndOmitsMetadata() {
+        try(ActivityController<MainActivity> controller=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=controller.get();
+            FlowTest.idle(a);
+            Sample s=new Sample();s.lat=-33.872123;s.lon=151.215;s.accuracy=9;s.wifi=-63;
+            a.details(s);
+            AlertDialog dialog=FlowTest.last();
+            assertTrue(FlowTest.choose(dialog,"Copy coordinates"));
+            android.content.ClipboardManager clipboard=a.getSystemService(android.content.ClipboardManager.class);
+            assertEquals("-33.872123, 151.215000",clipboard.getPrimaryClip().getItemAt(0).getText().toString());
+            assertTrue(dialog.isShowing());
+            assertNull(shadowOf(a).getNextStartedActivity());
+        }
+    }
+
     @Test public void onlyOneCoordinatePairLeavesTheApp() throws Exception {
         try(ActivityController<MainActivity> controller=Robolectric.buildActivity(MainActivity.class).setup()){
             MainActivity a=controller.get();
