@@ -8,6 +8,10 @@ import java.util.List;
 import java.util.Locale;
 
 final class Survey {
+    // Minimum displacement floor (m) and combined-uncertainty multiplier for stationary GPS drift suppression.
+    static final double MIN_DRIFT_DEADBAND_M = 4.0;
+    static final double DRIFT_SIGMA_MULTIPLIER = 1.5;
+
     // The survey schema permits NULL positions and accuracy. Store represents
     // these as NaN. Keep the measurements, without inventing a position.
     private static boolean gpsPosition(Sample s) {
@@ -22,7 +26,7 @@ final class Survey {
         return Float.isFinite(s.accuracy) && s.accuracy>=0;
     }
 
-    private static double distance(Sample a,Sample b) {
+    static double distance(Sample a,Sample b) {
         double dy=Math.toRadians(b.lat-a.lat), dx=Math.toRadians(b.lon-a.lon);
         double h=Math.pow(Math.sin(dy/2),2)+Math.cos(Math.toRadians(a.lat))*
                 Math.cos(Math.toRadians(b.lat))*Math.pow(Math.sin(dx/2),2);
@@ -34,7 +38,10 @@ final class Survey {
         final boolean indoor;
         final int n;
         int validated,offline,unknown,portal,drops,failed,poor,stale;
+        int gaps,driftSuppressedSteps,acceptedSegments;
         double meters;
+        double rawMeters;
+        double distanceUncertaintyMeters;
         final String[] median=new String[5];
         final int[] count=new int[5];
         final java.util.EnumMap<Metric,String> extraMedians=new java.util.EnumMap<>(Metric.class);
@@ -44,6 +51,10 @@ final class Survey {
             this.indoor=indoor;
             n=list.size();
             Sample prev=null;
+            Sample anchor=null;
+            double sigmaSqSum=0;
+            double stationaryAccSum=0;
+            int stationaryAccCount=0;
             for(Sample s:list){
                 if(Sample.UNKNOWN.equals(s.internet))unknown++;
                 if(Sample.VALIDATED.equals(s.internet))validated++;
@@ -52,12 +63,55 @@ final class Survey {
                 if(s.latency==-2)failed++;
                 if(s.cellAge>Sample.MAX_AGE)stale++;
                 if(s.accuracy>30)poor++;
-                if(!indoor && prev!=null && s.time>prev.time && s.time-prev.time<=10000){
-                    if(Sample.OFFLINE.equals(s.internet)&&Sample.VALIDATED.equals(prev.internet))drops++;
-                    if(gpsPosition(prev) && gpsPosition(s) && accuracyKnown(prev) && accuracyKnown(s)
-                            && prev.accuracy<=30 && s.accuracy<=30)meters+=distance(prev,s);
+                boolean validGps=!indoor && gpsPosition(s) && accuracyKnown(s) && s.accuracy<=30;
+                if(!indoor && prev!=null){
+                    if(s.time>prev.time){
+                        long dt=s.time-prev.time;
+                        if(dt<=10000){
+                            if(Sample.OFFLINE.equals(s.internet)&&Sample.VALIDATED.equals(prev.internet))drops++;
+                            if(validGps && gpsPosition(prev) && accuracyKnown(prev) && prev.accuracy<=30){
+                                rawMeters+=distance(prev,s);
+                            }
+                        }else{
+                            gaps++;
+                            anchor=null; // Never bridge distance across recording gaps > 10 s.
+                        }
+                    }else{
+                        // Never bridge distance across duplicate or backward timestamps.
+                        anchor=null;
+                    }
+                }
+                if(validGps){
+                    stationaryAccSum+=s.accuracy;
+                    stationaryAccCount++;
+                    if(anchor==null){
+                        anchor=s;
+                    }else{
+                        double step=distance(anchor,s);
+                        double combinedSigma=Math.hypot(anchor.accuracy,s.accuracy);
+                        double deadband=Math.max(MIN_DRIFT_DEADBAND_M,DRIFT_SIGMA_MULTIPLIER*combinedSigma);
+                        if(step>deadband){
+                            meters+=step;
+                            sigmaSqSum+=combinedSigma*combinedSigma;
+                            acceptedSegments++;
+                            anchor=s;
+                        }else{
+                            driftSuppressedSteps++;
+                        }
+                    }
+                }else if(!indoor){
+                    // Never bridge distance across invalid or poor (>30 m) GPS fixes.
+                    anchor=null;
                 }
                 prev=s;
+            }
+            if(!indoor){
+                if(acceptedSegments>0){
+                    distanceUncertaintyMeters=Math.sqrt(sigmaSqSum);
+                }else if(stationaryAccCount>0){
+                    double avgAcc=stationaryAccSum/stationaryAccCount;
+                    distanceUncertaintyMeters=Math.hypot(avgAcc,avgAcc);
+                }
             }
             ArrayList<Integer> values=new ArrayList<>();
             for(Metric metric:Metric.ALL){
@@ -89,9 +143,19 @@ final class Survey {
             return String.format(Locale.US,"%.1f",mid)+suffix;
         }
 
+        String distanceText(){
+            if(indoor)return "Indoor";
+            if(distanceUncertaintyMeters>0){
+                String unc=distanceUncertaintyMeters<100
+                        ?String.format(Locale.US,"±%.0f m",distanceUncertaintyMeters)
+                        :String.format(Locale.US,"±%.2f km",distanceUncertaintyMeters/1000.0);
+                return String.format(Locale.US,"~%.2f km (%s) GPS",meters/1000.0,unc);
+            }
+            return String.format(Locale.US,"~%.2f km GPS",meters/1000.0);
+        }
+
         String overview(){
-            return n+(n==1?" point":" points")+
-                    (indoor?"   /   Indoor":String.format(Locale.US,"   /   ~%.2f km GPS",meters/1000));
+            return n+(n==1?" point":" points")+"   /   "+distanceText();
         }
 
         String breakdown(){
@@ -105,6 +169,13 @@ final class Survey {
             String details=failed+(failed==1?" failed HTTPS check":" failed HTTPS checks");
             if(stale>0)details+="\n"+stale+" stale mobile reports excluded";
             if(poor>0)details+="\n"+poor+" older points above 30 m uncertainty";
+            if(!indoor&&gaps>0)details+="\n"+gaps+(gaps==1?" recording gap":" recording gaps")+" over 10 s";
+            if(!indoor&&driftSuppressedSteps>0){
+                String kind=acceptedSegments==0
+                        ?" stationary fixes within GPS uncertainty"
+                        :" small steps within GPS uncertainty";
+                details+="\n"+driftSuppressedSteps+kind+" filtered from distance (raw points kept)";
+            }
             return details;
         }
     }

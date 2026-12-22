@@ -8,6 +8,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.location.Location;
@@ -21,22 +22,53 @@ import android.os.Looper;
 import android.os.SystemClock;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
-/** A user-started GPS survey. A process restart never resumes location collection. */
+/**
+ * A user-started GPS survey. A process restart never resumes location collection.
+ * Optional HTTPS latency probes run on an independent executor and never block GPS/radio capture.
+ */
 public final class Recorder extends Service {
     static final String CHANNEL = "mapping";
     private static final String PAUSE = "io.signaltrail.PAUSE";
+    private static final String SESSION_PREFS = "recorder_session";
+    private static final String KEY_ACTIVE_TRIP = "active_trip";
+    private static final String KEY_STARTED_MS = "started_ms";
+    private static final String KEY_LAST_SAVED_MS = "last_saved_ms";
+    private static final String KEY_SAVED_COUNT = "saved_count";
+    private static final String KEY_POCKET = "pocket";
+    private static final String KEY_CLEAN_STOP = "clean_stop";
+
     private static final int NOTICE = 24;
     private static final long INTERVAL = 3000;
     private static final long PROBE_INTERVAL = 30000;
     private static final float MAX_ERROR = 30;
 
-    static volatile long active, lastFix, revision;
+    static volatile long active, lastFix, revision, probeRevision;
     static volatile long lastTrip;
+    static volatile int liveGapCount;
     static boolean checksEnabled(){Run r=current;return r!=null&&r.probe;}
     static volatile float accuracy;
     static volatile boolean pocket;
     static volatile String status = "";
+
+    /** Describes a prior recording session that ended abnormally (e.g. OS process death). */
+    static final class InterruptedSession {
+        final long tripId;
+        final long startedMs;
+        final long lastSavedMs;
+        final int savedCount;
+        final boolean wasPocket;
+
+        InterruptedSession(long tripId, long startedMs, long lastSavedMs, int savedCount, boolean wasPocket) {
+            this.tripId = tripId;
+            this.startedMs = startedMs;
+            this.lastSavedMs = lastSavedMs;
+            this.savedCount = savedCount;
+            this.wasPocket = wasPocket;
+        }
+    }
 
     // Control and UI-facing fields are written only on the main looper. Queued work
     // and old notification actions are valid only for the run that created them.
@@ -44,10 +76,67 @@ public final class Recorder extends Service {
     private static volatile long nextProbe;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService probeWorker = Executors.newSingleThreadExecutor();
+    private final AtomicBoolean probeInFlight = new AtomicBoolean(false);
+    private final Object lifecycleLock = new Object();
+    private volatile boolean destroyed;
     private Store store;
     private LocationManager gps;
     private NotificationManager notices;
     private Run attached;
+
+    private static SharedPreferences sessionPrefs(Context context) {
+        return context.getApplicationContext().getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE);
+    }
+
+    private static void markSessionStarted(Context context, long trip, boolean allowScreenOff) {
+        long now = System.currentTimeMillis();
+        sessionPrefs(context).edit()
+                .putLong(KEY_ACTIVE_TRIP, trip)
+                .putLong(KEY_STARTED_MS, now)
+                .putLong(KEY_LAST_SAVED_MS, 0L)
+                .putInt(KEY_SAVED_COUNT, 0)
+                .putBoolean(KEY_POCKET, allowScreenOff)
+                .putBoolean(KEY_CLEAN_STOP, false)
+                .apply();
+    }
+
+    private static void markSampleSaved(Context context, long trip, long sampleTimeMs) {
+        SharedPreferences p = sessionPrefs(context);
+        if (p.getLong(KEY_ACTIVE_TRIP, 0L) != trip) return;
+        int next = p.getInt(KEY_SAVED_COUNT, 0) + 1;
+        p.edit()
+                .putLong(KEY_LAST_SAVED_MS, sampleTimeMs > 0 ? sampleTimeMs : System.currentTimeMillis())
+                .putInt(KEY_SAVED_COUNT, next)
+                .apply();
+    }
+
+    private static void markSessionStopped(Context context) {
+        sessionPrefs(context).edit()
+                .putLong(KEY_ACTIVE_TRIP, 0L)
+                .putBoolean(KEY_CLEAN_STOP, true)
+                .apply();
+    }
+
+    /**
+     * Checks whether a previous recording session ended without a clean stop (e.g. OS process death).
+     * Consumes the marker once reported so the user is informed cleanly without duplicate prompts.
+     */
+    static InterruptedSession consumeInterruptedSession(Context context) {
+        if (active != 0 || current != null) return null;
+        SharedPreferences p = sessionPrefs(context);
+        long tripId = p.getLong(KEY_ACTIVE_TRIP, 0L);
+        boolean clean = p.getBoolean(KEY_CLEAN_STOP, true);
+        if (tripId <= 0L || clean) return null;
+        InterruptedSession found = new InterruptedSession(
+                tripId,
+                p.getLong(KEY_STARTED_MS, 0L),
+                p.getLong(KEY_LAST_SAVED_MS, 0L),
+                p.getInt(KEY_SAVED_COUNT, 0),
+                p.getBoolean(KEY_POCKET, false));
+        markSessionStopped(context);
+        return found;
+    }
 
     static void start(Context context, long trip, boolean allowScreenOff, boolean probe) {
         if (current != null || trip <= 0) return;
@@ -56,32 +145,36 @@ public final class Recorder extends Service {
         pocket = allowScreenOff;
         lastFix = 0;
         accuracy = 0;
+        liveGapCount = 0;
+        nextProbe = 0;
         status = "Waiting for GPS";
         active = trip;
         lastTrip = trip;
+        markSessionStarted(context, trip, allowScreenOff);
         if (context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
                 != PackageManager.PERMISSION_GRANTED) {
-            finish(run, "Allow precise location to record");
+            finish(context, run, "Allow precise location to record");
             return;
         }
         try {
             context.startForegroundService(new Intent(context, Recorder.class));
         } catch (RuntimeException e) {
-            finish(run, "Could not start GPS • Try again with the app open");
+            finish(context, run, "Could not start GPS • Try again with the app open");
         }
     }
 
     static void pause(Context context) {
-        if (current != null) finish(current, "Paused");
+        if (current != null) finish(context, current, "Paused");
     }
 
-    private static void finish(Run run, String message) {
+    private static void finish(Context context, Run run, String message) {
         if (run != current) return;
         current = null;
         pocket = false;
         status = message;
         active = 0;
         revision++;
+        if (context != null) markSessionStopped(context);
         if (run.owner != null) run.owner.detach(run);
     }
 
@@ -115,13 +208,13 @@ public final class Recorder extends Service {
             run.owner = this;
             if (!canContinue(run)) return START_NOT_STICKY;
             if (gps == null || !gps.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                finish(run, "Turn on GPS to record");
+                finish(this, run, "Turn on GPS to record");
             } else {
                 gps.requestLocationUpdates(LocationManager.GPS_PROVIDER, INTERVAL, 0,
                         run, Looper.getMainLooper());
             }
         } catch (RuntimeException e) {
-            if (run != null) finish(run, e instanceof SecurityException
+            if (run != null) finish(this, run, e instanceof SecurityException
                     ? "Check precise location permission" : "Could not start GPS");
             stopSelf(startId);
         }
@@ -136,7 +229,7 @@ public final class Recorder extends Service {
         NotificationChannel channel = notices.getNotificationChannel(CHANNEL);
         if (notices.areNotificationsEnabled() && channel != null
                 && channel.getImportance() != NotificationManager.IMPORTANCE_NONE) return true;
-        finish(run, "Paused • Enable Survey recording alerts for Pocket mode");
+        finish(this, run, "Paused • Enable Survey recording alerts for Pocket mode");
         return false;
     }
 
@@ -149,7 +242,7 @@ public final class Recorder extends Service {
         try {
             if (notices.areNotificationsEnabled()) notices.notify(NOTICE, notification(run));
         } catch (SecurityException denied) {
-            if (pocket) finish(run, "Paused • Allow notifications for Pocket mode");
+            if (pocket) finish(this, run, "Paused • Allow notifications for Pocket mode");
         }
     }
 
@@ -182,6 +275,7 @@ public final class Recorder extends Service {
         final long token = SystemClock.elapsedRealtimeNanos();
         Recorder owner;
         boolean busy;
+        long previousAcceptedStamp;
         final Runnable expired = () -> {
             if (owner.canContinue(this)) owner.updateStatus(this, "GPS fix expired");
         };
@@ -208,9 +302,13 @@ public final class Recorder extends Service {
                 owner.updateStatus(this, "Waiting for GPS within 30 m");
                 return;
             }
-            // Never queue a backlog of old fixes during a slow network check.
+            // Capture worker only does fast local Radio.read + SQLite insert; probes are decoupled.
             if (busy) return;
             busy = true;
+            if (previousAcceptedStamp > 0 && stamp - previousAcceptedStamp > Sample.MAX_AGE) {
+                liveGapCount++;
+            }
+            previousAcceptedStamp = stamp;
             lastFix = stamp;
             accuracy = location.getAccuracy();
             owner.updateStatus(this, "Recording");
@@ -218,19 +316,33 @@ public final class Recorder extends Service {
             owner.main.removeCallbacks(expired);
             owner.main.postDelayed(expired, Sample.MAX_AGE - age + 1);
             Location snapshot = new Location(location);
-            owner.worker.execute(() -> owner.save(this, snapshot, stamp));
+            if (!owner.submitWorker(() -> owner.save(this, snapshot, stamp))) {
+                busy = false;
+            }
         }
 
         @Override public void onProviderDisabled(String provider) {
-            finish(this, "GPS off • Recording paused");
+            finish(owner, this, "GPS off • Recording paused");
         }
         @Override public void onProviderEnabled(String provider) {}
         @Override public void onStatusChanged(String p, int status, Bundle extras) {}
     }
 
+    private boolean submitWorker(Runnable task) {
+        synchronized (lifecycleLock) {
+            if (destroyed || worker.isShutdown()) return false;
+            try {
+                worker.execute(task);
+                return true;
+            } catch (RejectedExecutionException rejected) {
+                return false;
+            }
+        }
+    }
+
     private void save(Run run, Location location, long stamp) {
         try {
-            if (run != current || SystemClock.elapsedRealtime() - stamp > Sample.MAX_AGE) return;
+            if (destroyed || run != current || SystemClock.elapsedRealtime() - stamp > Sample.MAX_AGE) return;
             Sample s = new Sample();
             s.lat = location.getLatitude();
             s.lon = location.getLongitude();
@@ -238,23 +350,67 @@ public final class Recorder extends Service {
             s.accuracy = location.getAccuracy();
             Radio.read(this, s);
             long now = SystemClock.elapsedRealtime();
-            if (run != current || now - stamp > Sample.MAX_AGE) return;
-            if (run.probe && now >= nextProbe && Sample.VALIDATED.equals(s.internet)) {
-                nextProbe = now + PROBE_INTERVAL;
-                Probe.measure(this, s);
-            }
-            // SQLite also enforces a foreign key if the trip is deleted mid-commit.
-            if (run != current) return;
-            store.add(run.trip, s);
+            if (destroyed || run != current || now - stamp > Sample.MAX_AGE) return;
+
+            // Commit the GPS + radio measurement immediately; never wait on an optional HTTPS probe.
+            long rowId = store.add(run.trip, s);
+            markSampleSaved(this, run.trip, s.time);
             main.post(() -> revision++);
+
+            // Schedule decoupled HTTPS latency probe on probeWorker if enabled and interval elapsed.
+            if (run.probe && now >= nextProbe && Sample.VALIDATED.equals(s.internet)
+                    && probeInFlight.compareAndSet(false, true)) {
+                nextProbe = now + PROBE_INTERVAL;
+                Sample probeSample = new Sample();
+                probeSample.internet = s.internet;
+                probeSample.latency = -1;
+                scheduleAsyncProbe(run, rowId, probeSample);
+            }
         } catch (RuntimeException error) {
-            main.post(() -> finish(run, "Recording paused • Could not save a reading"));
+            main.post(() -> finish(this, run, "Recording paused • Could not save a reading"));
         } finally {
             main.post(() -> run.busy = false);
         }
     }
 
-    private void detach(Run run) {
+    private void scheduleAsyncProbe(Run run, long rowId, Sample probeSample) {
+        synchronized (lifecycleLock) {
+            if (destroyed || probeWorker.isShutdown()) {
+                probeInFlight.set(false);
+                return;
+            }
+            try {
+                probeWorker.execute(() -> {
+                    try {
+                        if (destroyed || Thread.currentThread().isInterrupted()) return;
+                        Probe.measure(this, probeSample);
+                        if (destroyed || Thread.currentThread().isInterrupted()) return;
+                        final int measured = probeSample.latency;
+                        if (measured != -1) {
+                            submitWorker(() -> {
+                                if (destroyed) return;
+                                try {
+                                    store.updateLatency(rowId, measured);
+                                    main.post(() -> {
+                                        probeRevision++;
+                                        revision++;
+                                    });
+                                } catch (RuntimeException ignored) {
+                                    // Survey deleted or store closed while probe was in flight.
+                                }
+                            });
+                        }
+                    } finally {
+                        probeInFlight.set(false);
+                    }
+                });
+            } catch (RuntimeException rejected) {
+                probeInFlight.set(false);
+            }
+        }
+    }
+
+    private void releaseLocation(Run run) {
         main.removeCallbacks(run.expired);
         if (gps != null) {
             try {
@@ -263,15 +419,41 @@ public final class Recorder extends Service {
                 // Location permission was revoked during the survey.
             }
         }
+    }
+
+    private void detach(Run run) {
+        releaseLocation(run);
         attached = null;
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
     }
 
     @Override public void onDestroy() {
-        if (attached != null) finish(attached, "Recording interrupted");
-        worker.execute(store::close);
-        worker.shutdown();
+        if (attached != null) {
+            // Unregister GPS listener & expiry callback while preserving the unclean-stop session marker.
+            Run activeRun = attached;
+            releaseLocation(activeRun);
+            attached = null;
+            if (activeRun == current) {
+                current = null;
+                pocket = false;
+                status = "Recording interrupted";
+                active = 0;
+                revision++;
+            }
+        }
+        synchronized (lifecycleLock) {
+            destroyed = true;
+            probeWorker.shutdownNow();
+            if (!worker.isShutdown()) {
+                try {
+                    worker.execute(store::close);
+                } catch (RejectedExecutionException ignored) {
+                    store.close();
+                }
+                worker.shutdown();
+            }
+        }
         super.onDestroy();
     }
 

@@ -73,7 +73,7 @@ final class Results {
         a.readingRow(data,"Latency",summary.median[4],summary.count[4]+"/"+summary.n,false);
         a.gap(data,12);
         a.text(data,"Counts refer to samples. "+(a.trip.indoor?"Manual points do not measure floor area.":
-                "GPS distance includes drift and skips gaps over 10 seconds. A drop is a validated reading followed directly by an offline one within 10 seconds."),13,SUB,false);
+                "GPS distance filters stationary drift within fix uncertainty (± shown above) while keeping all raw points, and skips gaps over 10 seconds. A drop is a validated reading followed directly by an offline one within 10 seconds."),13,SUB,false);
     }
 
     private TextView button(LinearLayout parent,String name,String glyph,Runnable action){
@@ -142,6 +142,8 @@ final class Results {
         a.readingRow(data,"Failed HTTPS",""+left.failed,""+right.failed,false);
         a.readingRow(data,"Stale mobile",""+left.stale,""+right.stale,false);
         a.readingRow(data,"GPS over 30 m",""+left.poor,""+right.poor,false);
+        if(!left.indoor||!right.indoor)
+            a.readingRow(data,"Gaps > 10 s",left.indoor?"—":""+left.gaps,right.indoor?"—":""+right.gaps,false);
         new android.app.AlertDialog.Builder(a).setView(scroll).setPositiveButton("Close",null).show();
     }
 

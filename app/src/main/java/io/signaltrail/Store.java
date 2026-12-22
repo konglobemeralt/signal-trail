@@ -149,6 +149,12 @@ final class Store extends SQLiteOpenHelper {
         return insert(getWritableDatabase(), id, s);
     }
 
+    void updateLatency(long sampleId, int latency) {
+        ContentValues v = new ContentValues();
+        v.put("latency", latency);
+        getWritableDatabase().update("samples", v, "id=?", key(sampleId));
+    }
+
     private static long insert(SQLiteDatabase db, long id, Sample s) {
         ContentValues v = new ContentValues();
         v.put("survey", id);

@@ -41,6 +41,8 @@ public class MainActivity extends Activity {
     int layer,trim;
     boolean heat,streets,pocket,probe,busy,visible,meterPending,reading,placing;
     long seen=-1,nextMeter,pendingId,exportId;
+    long seenProbe=Recorder.probeRevision;
+    Recorder.InterruptedSession interruptedNotice;
     int exportCount;
     boolean exportIndoor,exportCsv;
     SignalPanel livePanel;
@@ -448,8 +450,11 @@ public class MainActivity extends Activity {
             for(Metric m:Metric.ALL)if(m.mapped()&&m.key.equals(b.getString("metric"+m.group)))selected[m.group]=m;
         }
         if(Recorder.active!=0){pocket=Recorder.pocket;probe=Recorder.checksEnabled();}
+        else interruptedNotice=Recorder.consumeInterruptedSession(this);
         buildUi();
-        open(Recorder.active!=0?Recorder.active:prefs.getLong("selected",0));
+        long initialTrip=Recorder.active!=0?Recorder.active
+                :(interruptedNotice!=null?interruptedNotice.tripId:prefs.getLong("selected",0));
+        open(initialTrip);
     }
     @Override protected void onSaveInstanceState(Bundle b){
         super.onSaveInstanceState(b);
@@ -559,6 +564,7 @@ public class MainActivity extends Activity {
         Store.Trip found=list.get(0);
         for(Store.Trip t:list)if(t.id==id)found=t;
         final Store.Trip chosen=found;
+        final long loadedProbeRevision=Recorder.probeRevision;
         List<Sample> saved=store.load(chosen.id);
         File f=planFile(chosen.id);
         Bitmap floor=f.isFile()?BitmapFactory.decodeFile(f.getPath()):null;
@@ -572,7 +578,34 @@ public class MainActivity extends Activity {
             trip=chosen;busy=false;plan=floor;
             prefs.edit().putLong("selected",trip.id).apply();
             points.clear();points.addAll(saved);
-            seen=-1;refresh();drawMap();map.fit();
+            seen=-1;seenProbe=loadedProbeRevision;refresh();drawMap();map.fit();
+            if(interruptedNotice!=null&&interruptedNotice.tripId==trip.id){
+                Recorder.InterruptedSession notice=interruptedNotice;
+                interruptedNotice=null;
+                int total=points.size();
+                Recorder.lastTrip=trip.id;
+                Recorder.status=total==0
+                        ?"Previous recording interrupted · no points saved"
+                        :"Previous recording interrupted · "+total+" saved";
+                refresh();
+                String startTime=notice.startedMs>0?date(notice.startedMs):"unknown time";
+                String detail;
+                if(total==0){
+                    detail="Android stopped the background recording session for \""+trip.name+"\" before any GPS points were saved.\n\n"+
+                            "No points were recorded yet (session started: "+startTime+"). "+
+                            "Recording did not restart automatically — tap Start mapping when ready.";
+                }else if(notice.savedCount==0){
+                    detail="Android stopped the background recording session for \""+trip.name+"\" before a new GPS fix was saved (session started: "+startTime+").\n\n"+
+                            "Your existing "+total+(total==1?" saved sample remains":" saved samples remain")+" intact. "+
+                            "Recording did not restart automatically — tap Resume mapping when ready.";
+                }else{
+                    String lastTime=notice.lastSavedMs>0?date(notice.lastSavedMs):"unknown time";
+                    detail="Android stopped the background recording session for \""+trip.name+"\" before it was paused.\n\n"+
+                            "All "+total+(total==1?" saved sample was":" saved samples were")+" preserved (last fix: "+lastTime+"). "+
+                            "Recording did not restart automatically — tap Resume mapping when ready.";
+                }
+                message("Previous recording interrupted",detail);
+            }
             if(resumeAfterLoad){resumeAfterLoad=false;startGps();}
         });
     }
@@ -588,15 +621,17 @@ public class MainActivity extends Activity {
             });
         }
         long version=Recorder.revision;
-        if(ready()&&!reading&&seen!=version&&!placing){
-            long id=trip.id;int offset=points.size();reading=true;
+        long probeVer=Recorder.probeRevision;
+        if(ready()&&!reading&&(seen!=version||seenProbe!=probeVer)&&!placing){
+            long id=trip.id;int offset=points.size();boolean fullReload=seenProbe!=probeVer;reading=true;
             work(()->{
-                List<Sample> fresh=store.load(id,offset);
+                List<Sample> fresh=fullReload?store.load(id):store.load(id,offset);
                 ui(()->{
                     reading=false;
-                    if(!ready()||trip.id!=id||offset!=points.size())return;
-                    seen=version;
-                    if(!fresh.isEmpty()){points.addAll(fresh);drawMap();refresh();}
+                    if(!ready()||trip.id!=id||(!fullReload&&offset!=points.size()))return;
+                    seen=version;seenProbe=probeVer;
+                    if(fullReload){points.clear();points.addAll(fresh);drawMap();refresh();}
+                    else if(!fresh.isEmpty()){points.addAll(fresh);drawMap();refresh();}
                 });
             });
         }
@@ -700,6 +735,7 @@ public class MainActivity extends Activity {
                 long elapsed=Math.max(0,SystemClock.elapsedRealtime()-Recorder.lastFix)/1000;
                 state+=" · ±"+Math.round(Recorder.accuracy)+" m · "+elapsed+" s ago";
             }
+            if(Recorder.liveGapCount>0)state+=" · "+Recorder.liveGapCount+(Recorder.liveGapCount==1?" gap":" gaps");
             state+=" · "+count;
         }else if(state.equals("Paused"))state="Paused · "+count+" saved";
         status.setVisibility(state.isEmpty()?View.GONE:View.VISIBLE);
