@@ -133,14 +133,14 @@ final class Driving extends Dialog {
         boolean own=a.trip!=null && a.trip.id==Recorder.lastTrip;
         boolean run=own && Recorder.active==a.trip.id;
         String reason=own?Recorder.status:"";
+        if(run)reason=GpsQuality.display(reason,Recorder.lastFix,SystemClock.elapsedRealtime(),Sample.MAX_AGE);
         boolean warning=!reason.isEmpty()&&!reason.equals("Paused")&&!reason.equals("Recording")
                 &&!reason.equals("Waiting for GPS");
         boolean old=stale(s,now);
-        long age=SystemClock.elapsedRealtime()-Recorder.lastFix;
-        String gps=Recorder.lastFix==0?"Waiting for GPS":age>10000?"Stale GPS":"GPS ±"+Math.round(Recorder.accuracy)+" m";
-        String status=run?"Recording · "+gps+" · "+a.points.size()+" pts":a.points.isEmpty()?"Ready · Outdoor":"Paused · Outdoor";
+        String gps="Recording".equals(reason) ? "Recording · GPS ±"+Math.round(Recorder.accuracy)+" m" : reason;
+        String status=run?gps+" · "+a.points.size()+" pts":a.points.isEmpty()?"Ready · Outdoor":"Paused · Outdoor";
         if(warning){
-            status=reason+"\n"+(run?(age>10000&&Recorder.lastFix!=0?"Stale GPS · ":"")+a.points.size()+" pts":"Stopped · "+a.points.size()+" pts");
+            status=reason+"\n"+(run?"":"Stopped · ")+a.points.size()+" pts";
         }
         state.setTextColor(warning?colors[1]:ink);
         state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);

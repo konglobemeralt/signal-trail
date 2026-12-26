@@ -275,9 +275,17 @@ public final class Recorder extends Service {
         Recorder owner;
         boolean busy;
         long previousAcceptedStamp;
-        final Runnable expired = () -> {
-            if (owner.canContinue(this) && "Recording".equals(status)) owner.updateStatus(this, "GPS fix expired");
-        };
+        final GpsQuality quality = new GpsQuality();
+        Runnable expired = () -> {};
+
+        void observed(long stamp, String next) {
+            owner.main.removeCallbacks(expired);
+            expired = quality.observe(stamp, () -> {
+                if (owner.canContinue(this)) owner.updateStatus(this, "GPS fix expired");
+            });
+            owner.main.postDelayed(expired, Math.max(0, stamp + Sample.MAX_AGE + 1 - SystemClock.elapsedRealtime()));
+            owner.updateStatus(this, next);
+        }
 
         Run(long trip, boolean probe) {
             this.trip = trip;
@@ -288,17 +296,17 @@ public final class Recorder extends Service {
             if (!owner.canContinue(this)) return;
             long stamp = location.getElapsedRealtimeNanos() / 1000000;
             long age = SystemClock.elapsedRealtime() - stamp;
-            if (age < 0 || age > Sample.MAX_AGE || stamp <= lastFix
+            if (age < 0 || age > Sample.MAX_AGE || !quality.newer(stamp)
                     || location.getElapsedRealtimeNanos() < token) return;
             // A malformed fix must never poison the map bounds or the GeoJSON output.
             if (location.getTime() <= 0 || !(Math.abs(location.getLatitude()) <= 90
                     && Math.abs(location.getLongitude()) <= 180)) {
-                owner.updateStatus(this, "Waiting for a valid GPS fix");
+                observed(stamp, "Waiting for a valid GPS fix");
                 return;
             }
             String warning = GpsQuality.warning(location.hasAccuracy() ? location.getAccuracy() : Float.NaN);
             if (warning != null) {
-                owner.updateStatus(this, warning);
+                observed(stamp, warning);
                 return;
             }
             // Capture worker only does fast local Radio.read + SQLite insert; probes are decoupled.
@@ -310,10 +318,8 @@ public final class Recorder extends Service {
             previousAcceptedStamp = stamp;
             lastFix = stamp;
             accuracy = location.getAccuracy();
-            owner.updateStatus(this, "Recording");
+            observed(stamp, "Recording");
             if (this != current) return;
-            owner.main.removeCallbacks(expired);
-            owner.main.postDelayed(expired, Sample.MAX_AGE - age + 1);
             Location snapshot = new Location(location);
             if (!owner.submitWorker(() -> owner.save(this, snapshot, stamp))) {
                 busy = false;

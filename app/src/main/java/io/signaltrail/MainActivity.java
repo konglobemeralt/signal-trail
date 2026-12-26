@@ -731,8 +731,10 @@ public class MainActivity extends Activity {
         previousRun=run;
         if(indoor)state=placing?"Saving point…":points.isEmpty()?(plan==null?"Tap the grid or import a plan first.":"Tap the plan to measure here."):"Tap to measure. Hold a pin to repeat.";
         else if(run){
-            if(Recorder.lastFix>0){
-                long elapsed=Math.max(0,SystemClock.elapsedRealtime()-Recorder.lastFix)/1000;
+            long nowGps=SystemClock.elapsedRealtime();
+            state=GpsQuality.display(state,Recorder.lastFix,nowGps,Sample.MAX_AGE);
+            if("Recording".equals(state)){
+                long elapsed=(nowGps-Recorder.lastFix)/1000;
                 state+=" · ±"+Math.round(Recorder.accuracy)+" m · "+elapsed+" s ago";
             }
             if(Recorder.liveGapCount>0)state+=" · "+Recorder.liveGapCount+(Recorder.liveGapCount==1?" gap":" gaps");
