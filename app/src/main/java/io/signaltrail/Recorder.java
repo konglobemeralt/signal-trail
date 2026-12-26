@@ -43,7 +43,6 @@ public final class Recorder extends Service {
     private static final int NOTICE = 24;
     private static final long INTERVAL = 3000;
     private static final long PROBE_INTERVAL = 30000;
-    private static final float MAX_ERROR = 30;
 
     static volatile long active, lastFix, revision, probeRevision;
     static volatile long lastTrip;
@@ -277,7 +276,7 @@ public final class Recorder extends Service {
         boolean busy;
         long previousAcceptedStamp;
         final Runnable expired = () -> {
-            if (owner.canContinue(this)) owner.updateStatus(this, "GPS fix expired");
+            if (owner.canContinue(this) && "Recording".equals(status)) owner.updateStatus(this, "GPS fix expired");
         };
 
         Run(long trip, boolean probe) {
@@ -297,9 +296,9 @@ public final class Recorder extends Service {
                 owner.updateStatus(this, "Waiting for a valid GPS fix");
                 return;
             }
-            if (!location.hasAccuracy() || !(location.getAccuracy() > 0
-                    && location.getAccuracy() <= MAX_ERROR)) {
-                owner.updateStatus(this, "Waiting for GPS within 30 m");
+            String warning = GpsQuality.warning(location.hasAccuracy() ? location.getAccuracy() : Float.NaN);
+            if (warning != null) {
+                owner.updateStatus(this, warning);
                 return;
             }
             // Capture worker only does fast local Radio.read + SQLite insert; probes are decoupled.
