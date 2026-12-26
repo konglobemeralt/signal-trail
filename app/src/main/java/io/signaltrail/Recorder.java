@@ -283,7 +283,7 @@ public final class Recorder extends Service {
             expired = quality.observe(stamp, () -> {
                 if (owner.canContinue(this)) owner.updateStatus(this, "GPS fix expired");
             });
-            owner.main.postDelayed(expired, Math.max(0, stamp + Sample.MAX_AGE + 1 - SystemClock.elapsedRealtime()));
+            owner.main.postDelayed(expired, GpsQuality.expiryDelay(stamp, SystemClock.elapsedRealtime(), Sample.MAX_AGE));
             owner.updateStatus(this, next);
         }
 

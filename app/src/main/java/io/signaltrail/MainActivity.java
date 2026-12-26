@@ -203,7 +203,7 @@ public class MainActivity extends Activity {
         dock=stack(true);add(root,dock,-2);
         dock.setPadding(side,dp(1),side,dp(3));
         status=text(dock,"Loading…",11,LINK,false);status.setTypeface(mono);status.setGravity(Gravity.CENTER);
-        status.setMaxLines(1);status.setEllipsize(TextUtils.TruncateAt.END);
+        status.setMaxLines(2);status.setEllipsize(TextUtils.TruncateAt.END);
         status.setPadding(0,0,0,dp(2));
         main=btn(dock,"Start mapping",this::primary);
         main.setTextSize(16);style(main,BLUE,WHITE);
@@ -738,7 +738,7 @@ public class MainActivity extends Activity {
                 state+=" · ±"+Math.round(Recorder.accuracy)+" m · "+elapsed+" s ago";
             }
             if(Recorder.liveGapCount>0)state+=" · "+Recorder.liveGapCount+(Recorder.liveGapCount==1?" gap":" gaps");
-            state+=" · "+count;
+            state=GpsQuality.withCount(count,state);
         }else if(state.equals("Paused"))state="Paused · "+count+" saved";
         status.setVisibility(state.isEmpty()?View.GONE:View.VISIBLE);
         status.setText(state);

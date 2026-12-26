@@ -14,6 +14,14 @@ final class GpsQuality {
         };
     }
 
+    static long expiryDelay(long stamp, long now, long limit) {
+        return Math.max(0, stamp + limit + 1 - now);
+    }
+
+    static String withCount(String count, String status) {
+        return count + " · " + status;
+    }
+
     static String display(String status,long fix,long now,long limit) {
         if (!"Recording".equals(status)) return status;
         return fix>0 && now>=fix && now-fix<=limit ? status : "GPS fix expired";

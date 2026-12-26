@@ -138,9 +138,10 @@ final class Driving extends Dialog {
                 &&!reason.equals("Waiting for GPS");
         boolean old=stale(s,now);
         String gps="Recording".equals(reason) ? "Recording · GPS ±"+Math.round(Recorder.accuracy)+" m" : reason;
-        String status=run?gps+" · "+a.points.size()+" pts":a.points.isEmpty()?"Ready · Outdoor":"Paused · Outdoor";
+        String pointCount=a.points.size()+" pts";
+        String status=run?GpsQuality.withCount(pointCount,gps):a.points.isEmpty()?"Ready · Outdoor":"Paused · Outdoor";
         if(warning){
-            status=reason+"\n"+(run?"":"Stopped · ")+a.points.size()+" pts";
+            status=GpsQuality.withCount(pointCount,(run?"":"Stopped · ")+reason);
         }
         state.setTextColor(warning?colors[1]:ink);
         state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
